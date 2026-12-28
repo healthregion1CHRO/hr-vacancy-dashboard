@@ -155,6 +155,12 @@ mark{background:var(--accent-soft);color:inherit;border-radius:3px;padding:0 1px
 .pos-box .hint{font-size:12.5px;color:var(--text-muted)}
 .pos-box input{font:inherit;font-size:16px;padding:10px 12px;border-radius:9px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);max-width:360px;width:100%;font-variant-numeric:tabular-nums}
 .pos-box input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.pos-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 14px}
+.pos-fields label{display:flex;flex-direction:column;gap:6px}
+.pos-box .pos-fields input{max-width:none}
+.pos-box h2{margin:0;font-size:16px}
+.pos-clear{font:inherit;font-size:14px;padding:9px 14px;border-radius:9px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);cursor:pointer}
+.pos-clear:hover{border-color:var(--accent)}
 .pos-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
 .pos-yr{display:inline-flex;align-items:center;gap:8px;font-weight:600}
 .pos-yr select{font:inherit;font-size:15px;padding:9px 10px;border-radius:9px;border:1px solid var(--border);background:var(--surface-alt);color:var(--text);cursor:pointer}
@@ -408,11 +414,16 @@ button.doc:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
   function hl(text,q){
     // หาคำในข้อความดิบก่อน escape — กันการแทรก <mark> กลาง &amp; ฯลฯ
-    const s=String(text==null?'':text); if(!q)return esc(s);
+    const s=String(text==null?'':text); if(!q||!q.length)return esc(s);
+    if(Array.isArray(q)){  // หลายคำ = ไฮไลต์ทุกคำ
+      const re=new RegExp('('+q.map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi');
+      return s.split(re).map((p,i)=>i%2?'<mark>'+esc(p)+'</mark>':esc(p)).join('');
+    }
     const i=s.toLowerCase().indexOf(q.toLowerCase()); if(i<0)return esc(s);
     return esc(s.slice(0,i))+'<mark>'+esc(s.slice(i,i+q.length))+'</mark>'+esc(s.slice(i+q.length));
   }
   function cell(r,c,q){
+    if(q&&q.by)q=q.by[c.k]||'';  // ไฮไลต์แยกตามคอลัมน์ (แท็บค้นหา)
     let v=r[c.k]; if(v==null||v==='')return '<td class="'+(c.cls||'')+'">'+(c.cls==='c-n'?'–':'')+'</td>';
     if(c.badge)return '<td><span class="badge '+badgeCls(v)+'">'+esc(v)+'</span></td>';
     if(c.k==='letter'||c.k==='circ'||c.k==='agLetter')return '<td class="'+(c.cls||'')+'">'+String(v).split('\n').map(line=>LETTERS[line]?'<button type="button" class="doc" data-pdf="'+esc(LETTERS[line])+'" data-t="'+esc(line)+'">'+DOCICON+'<span>'+hl(line,q)+'</span></button>':hl(line,q)).join('\n')+'</td>';
@@ -529,40 +540,51 @@ button.doc:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
   function buildPos(){
     const sec=document.createElement('section');
-    const HINT='พิมพ์เลขที่ตำแหน่งอย่างน้อย 3 หลัก ระบบจะแสดงทุกหมวดที่มีเลขนี้ เช่น ตำแหน่งที่ทั้งปรับปรุงและเกลี่ยอัตรา';
-    // มีหลายปี = แสดงตัวเลือกปีข้างช่องค้นหา (ทุกปี / รายปี)
+    const HINT='กรอกช่องเดียวหรือหลายช่องก็ได้ (กรอกหลายช่อง = ต้องตรงทุกช่อง) · เลขที่ตำแหน่งอย่างน้อย 3 หลัก หน่วยงาน/ตำแหน่งอย่างน้อย 2 ตัวอักษร · เว้นวรรคเพื่อค้นหลายคำ';
+    // มีหลายปี = แสดงตัวเลือกปีใต้ช่องค้นหา (ทุกปี / รายปี)
     const multi=YEARS.length>1;
-    sec.innerHTML='<div class="pos-box"><label for="posq">ค้นหาเลขที่ตำแหน่ง ข้ามทุกหมวด</label>'+
-      '<div class="pos-row"><input id="posq" type="search" inputmode="numeric" placeholder="เช่น 173750" autocomplete="off">'+
+    sec.innerHTML='<div class="pos-box"><h2>ค้นหา ข้ามทุกหมวด</h2><div class="pos-fields">'+
+      '<label>เลขที่ตำแหน่ง<input id="posq" type="search" inputmode="numeric" placeholder="เช่น 173750" autocomplete="off"></label>'+
+      '<label>หน่วยงาน<input id="unitq" type="search" placeholder="เช่น รพ.ลี้ หรือ สสจ.น่าน" autocomplete="off"></label>'+
+      '<label>ตำแหน่ง<input id="nameq" type="search" placeholder="เช่น พยาบาลวิชาชีพ" autocomplete="off"></label></div>'+
+      '<div class="pos-row">'+
       (multi?'<label class="pos-yr">ปี <select id="posYr" aria-label="ปีที่ค้นหา"><option value="all">ทุกปี</option>'+YEARS.map(y=>'<option value="'+esc(y.year)+'">'+esc(y.year)+'</option>').join('')+'</select></label>':'')+
-      '</div><span class="hint" id="posHint">'+HINT+'</span></div><div id="posOut"></div>';
-    const inp=sec.querySelector('#posq'), out=sec.querySelector('#posOut'), hint=sec.querySelector('#posHint'), ysel=sec.querySelector('#posYr');
+      '<button type="button" class="pos-clear" id="posClear">ล้างคำค้น</button><span class="hint" id="posHint" role="status">'+HINT+'</span></div></div><div id="posOut"></div>';
+    const inp=sec.querySelector('#posq'), uinp=sec.querySelector('#unitq'), ninp=sec.querySelector('#nameq'), out=sec.querySelector('#posOut'), hint=sec.querySelector('#posHint'), ysel=sec.querySelector('#posYr');
+    // “ตำแหน่งใหม่ / ที่ขอ” มีทั้งชื่อตำแหน่งและหน่วยงานปลายทางคนละบรรทัด → แยกบรรทัดให้ตรงช่องค้นหา
+    const UNIT_LINE=/^(รพ|พ\.สต|สสจ|สสอ|กง\.|ง\.|ภารกิจ|กลุ่ม|งาน|ศูนย์|ฝ่าย|สำนัก)/;
+    const newLines=(r,unit)=>String(r.newpos||'').split('\n').map(x=>x.trim()).filter(x=>x&&UNIT_LINE.test(x)===unit);
+    const unitText=r=>[r.prov,r.org,r.unit,r.dept].concat(newLines(r,true)).join('\n').toLowerCase();
+    const nameText=r=>[r.pos,r.exec].concat(newLines(r,false)).join('\n').toLowerCase();
+    const words=el=>el.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hits=(t,ws)=>ws.every(w=>t.indexOf(w)>=0);
     let t, seq=0;
-    inp.oninput=()=>{ clearTimeout(t); t=setTimeout(run,120); };
+    [inp,uinp,ninp].forEach(el=>el.oninput=()=>{ clearTimeout(t); t=setTimeout(run,200); });
+    sec.querySelector('#posClear').onclick=()=>{ clearTimeout(t); inp.value=uinp.value=ninp.value=''; run(); inp.focus(); };
     if(ysel){
       try{ const v=localStorage.getItem('vacPosYr'); if(v&&[...ysel.options].some(o=>o.value===v))ysel.value=v; }catch(e){}
       ysel.onchange=()=>{ try{ localStorage.setItem('vacPosYr',ysel.value); }catch(e){} run(); };
     }
     function groups(sheets,q,label){
       let n=0, g=0;
+      const by={posno:q.no,org:q.unit,unitFull:q.unit,pos:q.name,exec:q.name,newpos:q.unit.concat(q.name)};
       const html=sheets.map(s=>{
-        const rows=s.rows.filter(r=>String(r.posno).indexOf(q)>=0); if(!rows.length)return '';
+        const rows=s.rows.filter(r=>(!q.no||String(r.posno).indexOf(q.no)>=0)&&(!q.unit.length||hits(unitText(r),q.unit))&&(!q.name.length||hits(nameText(r),q.name))); if(!rows.length)return '';
         n+=rows.length; g++;
         const cols=colsFor(rows,s).filter(c=>c.k!=='reason');
         return '<div class="group"><h3>'+(label?esc(label)+' · ':'')+esc(s.name)+'<span class="n">'+fmt(rows.length)+' รายการ</span></h3><div class="shell"><table><thead><tr><th>ลำดับ</th>'+
-          cols.map(c=>'<th>'+head(s,c)+'</th>').join('')+'</tr></thead><tbody>'+rowsHtml(rows,cols,'')+'</tbody></table></div></div>';
+          cols.map(c=>'<th>'+head(s,c)+'</th>').join('')+'</tr></thead><tbody>'+rowsHtml(rows,cols,{by})+'</tbody></table></div></div>';
       }).join('');
       return {html,n,g};
     }
     function show(q,res,nYears){
       const html=res.map(r=>r.html).join(''), n=res.reduce((a,r)=>a+r.n,0), g=res.reduce((a,r)=>a+r.g,0);
-      out.innerHTML=html||'<div class="empty">ไม่พบเลขที่ตำแหน่ง “'+esc(q)+'” ในทุกหมวด'+(nYears>1?' ทุกปี':'')+'</div>';
+      out.innerHTML=html||'<div class="empty">ไม่พบรายการที่ตรงกับ '+esc([q.no&&'เลขที่ตำแหน่ง “'+q.no+'”',q.unit.length&&'หน่วยงาน “'+q.unit.join(' ')+'”',q.name.length&&'ตำแหน่ง “'+q.name.join(' ')+'”'].filter(Boolean).join(' + '))+' ในทุกหมวด'+(nYears>1?' ทุกปี':'')+'</div>';
       hint.textContent=n?'พบ '+fmt(n)+' รายการ ใน '+g+' หมวด'+(nYears>1?' จาก '+res.filter(r=>r.n).length+' ปี':''):'';
-      out.querySelectorAll('td.c-posno').forEach(td=>{ td.innerHTML=hl(td.textContent,q); });
     }
     function run(){
-      const q=inp.value.replace(/\s/g,''), my=++seq;
-      if(q.length<3){ out.innerHTML=''; hint.textContent=HINT; return; }
+      const q={no:inp.value.replace(/\s/g,''),unit:words(uinp),name:words(ninp)}, my=++seq;
+      if(q.no.length<3&&q.unit.join('').length<2&&q.name.join('').length<2){ out.innerHTML=''; hint.textContent=HINT; return; }
       const pick=ysel?ysel.value:YEAR;
       const ys=pick==='all'?YEARS:YEARS.filter(y=>y.year===pick);
       if(ys.length===1&&ys[0].year===YEAR){ show(q,[groups(SHEETS,q,multi?'ปี '+YEAR:'')],1); return; }
@@ -764,7 +786,7 @@ button.doc:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     Object.keys(built).forEach(k=>{ built[k].el.hidden=String(k)!==String(key); });
     search.value='';
     if(key==='overview'){ search.disabled=true; search.placeholder='เลือกหมวดด้านบนเพื่อค้นหา...'; pill.textContent='รวม '+fmt(total)+' รายการ'; }
-    else if(key==='pos'){ search.disabled=true; search.placeholder='ใช้ช่องค้นหาด้านล่างสำหรับเลขที่ตำแหน่ง'; pill.textContent='ค้นหาข้ามทุกหมวด'; built.pos.focus(); }
+    else if(key==='pos'){ search.disabled=true; search.placeholder='ใช้ช่องค้นหาด้านล่าง'; pill.textContent='ค้นหาข้ามทุกหมวด'; built.pos.focus(); }
     else if(key==='rpt'){ search.disabled=true; search.placeholder='เลือกเงื่อนไขรายงานด้านล่าง'; built.rpt.show(); }
     else { search.disabled=false; search.placeholder='ค้นหาใน “'+SHEETS[key].name+'”...'; built[key].filter(''); }
     document.body.classList.toggle('rpt-on',key==='rpt');
@@ -810,7 +832,7 @@ button.doc:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     Object.keys(tabBtns).forEach(k=>delete tabBtns[k]);
     $('tabs').innerHTML=''; main.innerHTML='';
     makeTab('overview','ภาพรวม');
-    makeTab('pos','🔍 ค้นหาเลขที่ตำแหน่ง');
+    makeTab('pos','🔍 ค้นหา');
     makeTab('rpt','📄 บัญชีรายงาน');
     SHEETS.forEach((s,i)=>makeTab(i,esc(s.name),s.rows.length));
     let start='overview';
