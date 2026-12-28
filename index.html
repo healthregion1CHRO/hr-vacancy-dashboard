@@ -546,6 +546,7 @@ button.doc:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     const HINT='กรอกช่องเดียวหรือหลายช่องก็ได้ (กรอกหลายช่อง = ต้องตรงทุกช่อง) · เลขที่ตำแหน่งอย่างน้อย 3 หลัก หน่วยงาน/ตำแหน่ง/หนังสืออย่างน้อย 2 ตัวอักษร · เว้นวรรคเพื่อค้นหลายคำ';
     // มีหลายปี = แสดงตัวเลือกปีใต้ช่องค้นหา (ทุกปี / รายปี)
     const multi=YEARS.length>1;
+    const POS_SIZES=[10,20,30,40,50,0];  // 0 = ทั้งหมด
     const meetSet=new Set(); SHEETS.forEach(s=>s.rows.forEach(r=>{ if(r.meet)meetSet.add(+r.meet); }));
     if(multi)for(let m=1;m<=12;m++)meetSet.add(m);  // ปีอื่นยังไม่ได้โหลด → ให้เลือกได้ครบ 12 ครั้ง
     const meets=[...meetSet].sort((a,b)=>a-b);
@@ -557,7 +558,9 @@ button.doc:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       '<label>การประชุมครั้งที่<select id="meetq"><option value="">ทุกครั้ง</option>'+meets.map(m=>'<option value="'+m+'">ครั้งที่ '+m+'</option>').join('')+'</select></label></div>'+
       '<div class="pos-row">'+
       (multi?'<label class="pos-yr">ปี <select id="posYr" aria-label="ปีที่ค้นหา"><option value="all">ทุกปี</option>'+YEARS.map(y=>'<option value="'+esc(y.year)+'">'+esc(y.year)+'</option>').join('')+'</select></label>':'')+
-      '<button type="button" class="pos-clear" id="posClear">ล้างคำค้น</button><span class="hint" id="posHint" role="status">'+HINT+'</span></div></div><div id="posOut"></div>';
+      '<button type="button" class="pos-clear" id="posClear">ล้างคำค้น</button><span class="hint" id="posHint" role="status">'+HINT+'</span></div></div>'+
+      '<div class="pager" id="posPager" hidden><label>แสดง <select id="posSize" aria-label="จำนวนรายการต่อหน้า">'+POS_SIZES.map(n=>'<option value="'+n+'">'+(n||'ทั้งหมด')+'</option>').join('')+'</select> รายการ</label>'+
+      '<span id="posRange"></span><span class="nav"><button type="button">‹ ก่อนหน้า</button><span class="pg"></span><button type="button">ถัดไป ›</button></span></div><div id="posOut"></div>';
     const inp=sec.querySelector('#posq'), uinp=sec.querySelector('#unitq'), ninp=sec.querySelector('#nameq'), dinp=sec.querySelector('#docq'), msel=sec.querySelector('#meetq'), out=sec.querySelector('#posOut'), hint=sec.querySelector('#posHint'), ysel=sec.querySelector('#posYr');
     // “ตำแหน่งใหม่ / ที่ขอ” มีทั้งชื่อตำแหน่งและหน่วยงานปลายทางคนละบรรทัด → แยกบรรทัดให้ตรงช่องค้นหา
     const UNIT_LINE=/^(รพ|พ\.สต|สสจ|สสอ|กง\.|ง\.|ภารกิจ|กลุ่ม|งาน|ศูนย์|ฝ่าย|สำนัก)/;
@@ -570,6 +573,29 @@ button.doc:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     const MON={'มกราคม':'ม.ค.','กุมภาพันธ์':'ก.พ.','มีนาคม':'มี.ค.','เมษายน':'เม.ย.','พฤษภาคม':'พ.ค.','มิถุนายน':'มิ.ย.','กรกฎาคม':'ก.ค.','สิงหาคม':'ส.ค.','กันยายน':'ก.ย.','ตุลาคม':'ต.ค.','พฤศจิกายน':'พ.ย.','ธันวาคม':'ธ.ค.'};
     const docNorm=v=>String(v||'').toLowerCase().replace(/[๐-๙]/g,c=>c.charCodeAt(0)-3664).replace(new RegExp(Object.keys(MON).join('|'),'g'),m=>MON[m]);
     const docHit=(r,ws)=>[r.agLetter,r.letter,r.circ,r.order].some(v=>{ if(!v)return false; const x=docNorm(v); return hits(x+'\n'+x.replace(/\s/g,''),ws); });
+    // แบ่งหน้า: นับรวมทุกหมวด เรียงต่อกันตามลำดับหมวด
+    const pager=sec.querySelector('#posPager'), zsel=sec.querySelector('#posSize'), nav=pager.querySelector('.nav'), [prev,next]=nav.querySelectorAll('button');
+    let found=[], page=1, psize=50;
+    try{ const v=localStorage.getItem('vacPosSize'); if(v!==null&&POS_SIZES.includes(+v))psize=+v; }catch(e){}
+    zsel.value=String(psize);
+    zsel.onchange=()=>{ psize=+zsel.value; page=1; try{ localStorage.setItem('vacPosSize',String(psize)); }catch(e){} render(); };
+    const go=d=>{ page+=d; render(); pager.scrollIntoView({block:'nearest'}); };
+    prev.onclick=()=>go(-1); next.onclick=()=>go(1);
+    function render(){
+      const n=found.reduce((a,f)=>a+f.rows.length,0), size=psize||n||1, pages=Math.max(1,Math.ceil(n/size));
+      page=Math.min(Math.max(1,page),pages);
+      const from=(page-1)*size, to=Math.min(from+size,n);
+      let at=0;
+      out.innerHTML=found.map(f=>{
+        const rows=f.rows.slice(Math.max(0,from-at),Math.max(0,to-at)); at+=f.rows.length; if(!rows.length)return '';
+        return '<div class="group"><h3>'+f.title+'<span class="n">'+fmt(f.rows.length)+' รายการ</span></h3><div class="shell"><table><thead><tr><th>ลำดับ</th>'+
+          f.cols.map(c=>'<th>'+head(f.s,c)+'</th>').join('')+'</tr></thead><tbody>'+rowsHtml(rows,f.cols,{by:f.by})+'</tbody></table></div></div>';
+      }).join('');
+      pager.hidden=!n; nav.hidden=pages<=1;
+      sec.querySelector('#posRange').textContent=n?'รายการที่ '+fmt(from+1)+'–'+fmt(to)+' จาก '+fmt(n):'';
+      nav.querySelector('.pg').textContent='หน้า '+page+' / '+pages;
+      prev.disabled=page<=1; next.disabled=page>=pages;
+    }
     let t, seq=0;
     msel.onchange=()=>{ clearTimeout(t); run(); };
     [inp,uinp,ninp,dinp].forEach(el=>el.oninput=()=>{ clearTimeout(t); t=setTimeout(run,200); });
@@ -579,25 +605,21 @@ button.doc:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       ysel.onchange=()=>{ try{ localStorage.setItem('vacPosYr',ysel.value); }catch(e){} run(); };
     }
     function groups(sheets,q,label){
-      let n=0, g=0;
       const by={posno:q.no,org:q.unit,unitFull:q.unit,pos:q.name,exec:q.name,newpos:q.unit.concat(q.name),agLetter:q.docHl,letter:q.docHl,circ:q.docHl,order:q.docHl,meetTxt:q.meet?'ครั้งที่ '+q.meet+'/':''};
-      const html=sheets.map(s=>{
-        const rows=s.rows.filter(r=>(!q.no||String(r.posno).indexOf(q.no)>=0)&&(!q.unit.length||hits(unitText(r),q.unit))&&(!q.name.length||hits(nameText(r),q.name))&&(!q.doc.length||docHit(r,q.doc))&&(!q.meet||String(r.meet)===q.meet)); if(!rows.length)return '';
-        n+=rows.length; g++;
-        const cols=colsFor(rows,s).filter(c=>c.k!=='reason');
-        return '<div class="group"><h3>'+(label?esc(label)+' · ':'')+esc(s.name)+'<span class="n">'+fmt(rows.length)+' รายการ</span></h3><div class="shell"><table><thead><tr><th>ลำดับ</th>'+
-          cols.map(c=>'<th>'+head(s,c)+'</th>').join('')+'</tr></thead><tbody>'+rowsHtml(rows,cols,{by})+'</tbody></table></div></div>';
-      }).join('');
-      return {html,n,g};
+      return sheets.map(s=>{
+        const rows=s.rows.filter(r=>(!q.no||String(r.posno).indexOf(q.no)>=0)&&(!q.unit.length||hits(unitText(r),q.unit))&&(!q.name.length||hits(nameText(r),q.name))&&(!q.doc.length||docHit(r,q.doc))&&(!q.meet||String(r.meet)===q.meet)); if(!rows.length)return null;
+        return {s,rows,by,cols:colsFor(rows,s).filter(c=>c.k!=='reason'),title:(label?esc(label)+' · ':'')+esc(s.name)};
+      }).filter(Boolean);
     }
     function show(q,res,nYears){
-      const html=res.map(r=>r.html).join(''), n=res.reduce((a,r)=>a+r.n,0), g=res.reduce((a,r)=>a+r.g,0);
-      out.innerHTML=html||'<div class="empty">ไม่พบรายการที่ตรงกับ '+esc([q.no&&'เลขที่ตำแหน่ง “'+q.no+'”',q.unit.length&&'หน่วยงาน “'+q.unit.join(' ')+'”',q.name.length&&'ตำแหน่ง “'+q.name.join(' ')+'”',q.doc.length&&'หนังสือ “'+dinp.value.trim()+'”',q.meet&&'การประชุมครั้งที่ '+q.meet].filter(Boolean).join(' + '))+' ในทุกหมวด'+(nYears>1?' ทุกปี':'')+'</div>';
-      hint.textContent=n?'พบ '+fmt(n)+' รายการ ใน '+g+' หมวด'+(nYears>1?' จาก '+res.filter(r=>r.n).length+' ปี':''):'';
+      found=res.flat(); page=1; render();
+      const n=found.reduce((a,f)=>a+f.rows.length,0), g=found.length;
+      if(!n)out.innerHTML='<div class="empty">ไม่พบรายการที่ตรงกับ '+esc([q.no&&'เลขที่ตำแหน่ง “'+q.no+'”',q.unit.length&&'หน่วยงาน “'+q.unit.join(' ')+'”',q.name.length&&'ตำแหน่ง “'+q.name.join(' ')+'”',q.doc.length&&'หนังสือ “'+dinp.value.trim()+'”',q.meet&&'การประชุมครั้งที่ '+q.meet].filter(Boolean).join(' + '))+' ในทุกหมวด'+(nYears>1?' ทุกปี':'')+'</div>';
+      hint.textContent=n?'พบ '+fmt(n)+' รายการ ใน '+g+' หมวด'+(nYears>1?' จาก '+res.filter(r=>r.length).length+' ปี':''):'';
     }
     function run(){
       const q={no:inp.value.replace(/\s/g,''),unit:words(uinp),name:words(ninp),doc:docNorm(dinp.value).split(/\s+/).filter(Boolean),docHl:words(dinp),meet:msel.value}, my=++seq;
-      if(q.no.length<3&&q.unit.join('').length<2&&q.name.join('').length<2&&q.doc.join('').length<2&&!q.meet){ out.innerHTML=''; hint.textContent=HINT; return; }
+      if(q.no.length<3&&q.unit.join('').length<2&&q.name.join('').length<2&&q.doc.join('').length<2&&!q.meet){ found=[]; render(); hint.textContent=HINT; return; }
       const pick=ysel?ysel.value:YEAR;
       const ys=pick==='all'?YEARS:YEARS.filter(y=>y.year===pick);
       if(ys.length===1&&ys[0].year===YEAR){ show(q,[groups(SHEETS,q,multi?'ปี '+YEAR:'')],1); return; }
